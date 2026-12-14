@@ -73,7 +73,7 @@ clave del servidor, copias de seguridad y actualización.
 
 | Ruta / rama | Contenido |
 |---|---|
-| rama `upstream` | Snapshots prístinos de RustDesk (hoy 1.4.9) con `libs/hbb_common` vendorizado. Solo recibe versiones nuevas de upstream. |
+| rama `upstream` | Snapshots prístinos de RustDesk (hoy 1.5.5) con `libs/hbb_common` vendorizado. Solo recibe versiones nuevas de upstream. |
 | rama `main` | `upstream` + los cambios de Arenna. |
 | `libs/hbb_common/src/arenna.rs` | Identidad del producto (nombres, servidor y clave, clave de firma de updates, versión) y lógica pura del canal de actualizaciones, con tests. |
 | `src/arenna.rs` | Comprobación de versión contra GitHub y verificación de la firma de las descargas. |

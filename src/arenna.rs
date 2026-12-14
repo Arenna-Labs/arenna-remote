@@ -153,24 +153,33 @@ pub fn update_command_line(installer: &Path) -> String {
     format!("\"{}\" --update", installer.display())
 }
 
-/// Checks an installer downloaded by the UI (manual update, run through a
-/// UAC prompt by the same user) against `<download_url>.sig`.
+/// Version, file name and download URL of the Windows installer attached to
+/// the release page `release_url`.
 #[cfg(windows)]
-pub fn verify_downloaded_update(path: &Path, download_url: &str) -> ResultType<()> {
-    verify_downloaded_update_with_keys(path, download_url, arenna::UPDATE_PUBLIC_KEYS)
+pub fn windows_update_asset(release_url: &str) -> ResultType<(String, String, String)> {
+    let Some(version) = arenna::version_from_release_url(release_url) else {
+        bail!("Unexpected release URL: {}", release_url);
+    };
+    let asset = arenna::windows_asset_name(&version, std::env::consts::ARCH);
+    let download_url = arenna::release_download_url(&version, &asset);
+    Ok((version, asset, download_url))
 }
 
-#[cfg_attr(not(windows), allow(dead_code))]
-fn verify_downloaded_update_with_keys(
-    path: &Path,
-    download_url: &str,
-    public_keys: &[&str],
-) -> ResultType<()> {
-    let asset = asset_name(download_url)?;
-    let client = crate::hbbs_http::create_http_client_with_url(download_url);
-    let signature = get(&client, &format!("{download_url}.sig"), SIGNATURE_TIMEOUT)?.text()?;
-    let data = std::fs::read(path)?;
-    arenna::verify_update_signature(&asset, &data, &signature, public_keys)
+/// Manual update: the size and SHA-256 of a correctly signed installer. The
+/// UI then downloads it again showing progress, and every later step
+/// (download, protected copy, elevated launch) only accepts those bytes.
+#[cfg(windows)]
+pub fn verified_update_artifact(
+    release_url: &str,
+) -> ResultType<crate::update_metadata::VerifiedUpdateArtifact> {
+    let (version, _, url) = windows_update_asset(release_url)?;
+    let data = download_verified_update(&url)?;
+    Ok(crate::update_metadata::VerifiedUpdateArtifact {
+        version,
+        url,
+        size: data.len() as u64,
+        sha256: crate::update_hash::sha256_reader_hex(&mut data.as_slice())?,
+    })
 }
 
 #[cfg(test)]
@@ -372,25 +381,5 @@ mod tests {
         assert!(!dir.join("arenna-remote-9.9.8-x86_64.exe").exists());
         drop(saved);
         std::fs::remove_dir_all(dir.parent().unwrap()).ok();
-    }
-
-    #[test]
-    fn accepts_a_manual_download_whose_signature_matches() {
-        let (pk, sk) = keypair();
-        let path = temp_file(b"installer");
-        let base = serve(vec![("/v9/arenna-remote-9.9.9-x86_64.exe.sig", ok(&sig_line(b"installer", &sk)))]);
-        let res = super::verify_downloaded_update_with_keys(&path, &format!("{base}/v9/{ASSET}"), &[&pk]);
-        std::fs::remove_dir_all(path.parent().unwrap()).ok();
-        assert!(res.is_ok(), "{res:?}");
-    }
-
-    #[test]
-    fn rejects_a_manual_download_that_was_tampered_with() {
-        let (pk, sk) = keypair();
-        let path = temp_file(b"installer + malware");
-        let base = serve(vec![("/v9/arenna-remote-9.9.9-x86_64.exe.sig", ok(&sig_line(b"installer", &sk)))]);
-        let res = super::verify_downloaded_update_with_keys(&path, &format!("{base}/v9/{ASSET}"), &[&pk]);
-        std::fs::remove_dir_all(path.parent().unwrap()).ok();
-        assert!(res.is_err());
     }
 }
