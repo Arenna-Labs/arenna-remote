@@ -178,6 +178,15 @@ jobs:
         with:
           version: ${{ env.LLVM_VERSION }}
 
+      # flutter-action needs it, and Git for Windows 2.56 dropped it from PATH:
+      # https://github.com/actions/runner-images/issues/15513
+      - name: Ensure unzip is available for Flutter
+        shell: bash
+        run: |
+          if ! command -v unzip >/dev/null; then
+            choco install unzip --yes --no-progress
+          fi
+
       - uses: subosito/flutter-action@2783a3f08e1baf891508463f8c6653c258246225 # v2.12.0
         with:
           channel: "stable"
@@ -409,11 +418,19 @@ jobs:
           sed -i "s/org.gradle.jvmargs=-Xmx1024M/org.gradle.jvmargs=-Xmx2g/g" ./flutter/android/gradle.properties
           mkdir -p ./flutter/android/app/src/main/jniLibs
           cp -r ./jnilib/* ./flutter/android/app/src/main/jniLibs/
+          # Maven Central answers 429 to busy runners now and then.
+          build_apk() {
+            for delay in 60 180 0; do
+              flutter build apk --release "$@" && return 0
+              [ "$delay" = 0 ] || { echo "::warning::APK build failed, retrying in ${delay}s"; sleep "$delay"; }
+            done
+            return 1
+          }
           pushd flutter
           # No --split-per-abi: Flutter would add ABI*1000 to the versionCode,
           # and a per-ABI install could then never be updated with the
           # universal APK (or vice versa). jniLibs only holds this ABI anyway.
-          flutter build apk --release --target-platform ${{ matrix.job.platform }} \
+          build_apk --target-platform ${{ matrix.job.platform }} \
             --build-name "$ARENNA_VERSION" --build-number "$VERSION_CODE"
           popd
           mkdir -p dist
@@ -491,8 +508,16 @@ jobs:
           export PATH=/usr/lib/jvm/java-17-openjdk-amd64/bin:$PATH
           sed -i "s/org.gradle.jvmargs=-Xmx1024M/org.gradle.jvmargs=-Xmx2g/g" ./flutter/android/gradle.properties
           ls -R ./flutter/android/app/src/main/jniLibs
+          # Maven Central answers 429 to busy runners now and then.
+          build_apk() {
+            for delay in 60 180 0; do
+              flutter build apk --release "$@" && return 0
+              [ "$delay" = 0 ] || { echo "::warning::APK build failed, retrying in ${delay}s"; sleep "$delay"; }
+            done
+            return 1
+          }
           pushd flutter
-          flutter build apk --release --target-platform android-arm64,android-arm,android-x64 \
+          build_apk --target-platform android-arm64,android-arm,android-x64 \
             --build-name "$ARENNA_VERSION" --build-number "$VERSION_CODE"
           popd
           mkdir -p dist
